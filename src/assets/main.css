@@ -1,5 +1,113 @@
-@import './base.css';
+@import "tailwindcss";
 
-#app {
-  min-height: 100vh;
+/* Semantic tokens resolve to runtime CSS vars, so light/dark switching is
+   automatic without sprinkling `dark:` variants across every template. */
+@theme inline {
+  --color-background: var(--app-background);
+  --color-surface: var(--app-surface);
+  --color-surface-mute: var(--app-surface-mute);
+  --color-border: var(--app-border);
+  --color-heading: var(--app-heading);
+  --color-body: var(--app-text);
+  --color-brand: #00bd7e;
+  --color-brand-dark: #00a86f;
+  --color-ok: #22c55e;
+  --color-warn: #f59e0b;
+  --color-danger: #ef4444;
+}
+
+:root {
+  --app-background: #ffffff;
+  --app-surface: #f8f8f8;
+  --app-surface-mute: #f2f2f2;
+  --app-border: rgba(60, 60, 60, 0.12);
+  --app-heading: #2c3e50;
+  --app-text: #2c3e50;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --app-background: #181818;
+    --app-surface: #222222;
+    --app-surface-mute: #282828;
+    --app-border: rgba(84, 84, 84, 0.48);
+    --app-heading: #ffffff;
+    --app-text: rgba(235, 235, 235, 0.64);
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light dark;
+  }
+  body {
+    @apply min-h-screen bg-background text-body antialiased;
+    font-family:
+      Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
+      Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    transition: color 0.5s, background-color 0.5s;
+  }
+  #app {
+    min-height: 100vh;
+  }
+}
+
+@layer components {
+  .page {
+    @apply mx-auto max-w-5xl px-4 py-8;
+  }
+  .label {
+    @apply mb-2 block text-sm text-heading;
+  }
+  .input {
+    @apply mt-1 block w-full rounded border border-border bg-surface-mute px-2.5 py-1.5 text-sm text-heading outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20;
+  }
+  .btn {
+    @apply inline-flex cursor-pointer items-center justify-center rounded border border-border bg-surface px-3 py-1.5 text-sm text-body transition hover:bg-surface-mute disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply border-transparent bg-brand text-white hover:bg-brand-dark;
+  }
+  .btn-danger {
+    @apply border-danger/40 text-danger hover:bg-danger/10;
+  }
+  .btn-sm {
+    @apply px-2 py-1 text-xs;
+  }
+  .card {
+    @apply rounded-lg border border-border bg-surface p-4;
+  }
+  .badge {
+    @apply rounded bg-surface-mute px-1.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wide text-body/70;
+  }
+  .link {
+    @apply text-body underline-offset-2 hover:underline;
+  }
+
+  /* Markdown rendered via v-html */
+  .markdown {
+    @apply text-sm leading-relaxed text-body;
+  }
+  .markdown a {
+    @apply text-brand underline;
+  }
+  .markdown code {
+    @apply rounded bg-surface-mute px-1 py-0.5 text-[0.85em];
+  }
+  .markdown ul {
+    @apply my-1 list-disc pl-5;
+  }
+  .markdown ol {
+    @apply my-1 list-decimal pl-5;
+  }
+  .markdown p {
+    @apply my-1;
+  }
+  .markdown h2,
+  .markdown h3,
+  .markdown h4 {
+    @apply my-1 text-sm font-semibold text-heading;
+  }
 }

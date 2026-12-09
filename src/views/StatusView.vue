@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from '../composables/i18n'
 import { renderMarkdown } from '../composables/markdown'
 import StatusBadge from '../components/StatusBadge.vue'
-import UptimeChart from '../components/UptimeChart.vue'
+import StatusLights from '../components/StatusLights.vue'
 
 const route = useRoute()
 const { t } = useI18n()
 const monitors = ref<any[]>([])
 const announcements = ref<any[]>([])
+const site = ref<{ name: string; description: string }>({ name: '', description: '' })
 const detail = ref<any>(null)
 const loading = ref(false)
 const error = ref('')
@@ -27,6 +28,23 @@ function isHttp(m: any): boolean {
   return !m.type || m.type === 'http'
 }
 
+function failureText(m: any) {
+  if (m.last_error) return m.last_error
+  if (m.last_status_code != null) return `HTTP ${m.last_status_code}`
+  return t('unknown')
+}
+
+function incidentTime(ts: string) {
+  return new Date(ts + 'Z').toLocaleString()
+}
+
+function codeClass(code: number | null) {
+  if (code == null) return 'text-body opacity-50'
+  if (code >= 500) return 'text-danger font-semibold'
+  if (code >= 400) return 'text-warn font-semibold'
+  return 'text-ok'
+}
+
 function timeAgo(ts: string) {
   if (!ts) return t('neverChecked')
   const diff = (Date.now() - new Date(ts + 'Z').getTime()) / 1000
@@ -35,6 +53,33 @@ function timeAgo(ts: string) {
   if (diff < 86400) return t('hoursAgo', { n: Math.floor(diff / 3600) })
   return t('daysAgo', { n: Math.floor(diff / 86400) })
 }
+
+function fmtDuration(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds))
+  if (s < 60) return `${s}s`
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (d > 0) return `${d}d ${h}h`
+  if (h > 0) return `${h}h ${m}m`
+  return `${m}m ${s % 60}s`
+}
+
+function elapsedText(ts: string): string {
+  return fmtDuration((Date.now() - new Date(ts + 'Z').getTime()) / 1000)
+}
+
+function incidentDuration(inc: any): string {
+  if (inc.resolved_at) {
+    if (inc.duration_seconds != null) return fmtDuration(inc.duration_seconds)
+    return fmtDuration((new Date(inc.resolved_at + 'Z').getTime() - new Date(inc.created_at + 'Z').getTime()) / 1000)
+  }
+  return `${elapsedText(inc.created_at)} (${t('ongoing')})`
+}
+
+const activeIncident = computed(() =>
+  (detail.value?.incidents ?? []).find((i: any) => !i.resolved_at) ?? null
+)
 
 async function load(slug: string | undefined) {
   loading.value = true
@@ -57,6 +102,8 @@ async function loadList() {
   const data = await res.json()
   monitors.value = data.monitors || data
   announcements.value = data.announcements || []
+  if (data.site) site.value = data.site
+  document.title = site.value.name || t('status')
   lastUpdated.value = new Date().toISOString()
 }
 
@@ -67,6 +114,8 @@ async function loadDetail(slug: string) {
     const data = await res.json()
     if (res.ok) {
       detail.value = data
+      if (data.site) site.value = data.site
+      document.title = data.site?.name ? `${data.name} · ${data.site.name}` : data.name
       lastUpdated.value = new Date().toISOString()
     }
     else error.value = data.error || t('error')
@@ -94,7 +143,6 @@ async function poll() {
 function startPolling() {
   stopPolling()
   // ponytail: 60s refresh — a 24h raw chart poll scans ~1440 D1 rows, so keep the rate low
-  const slug = !!route.params.slug
   pollTimer = setInterval(poll, 60_000)
 }
 
@@ -117,144 +165,121 @@ onBeforeUnmount(stopPolling)
 </script>
 
 <template>
-  <div class="status-page">
+  <div class="page">
     <template v-if="!route.params.slug">
-      <h1>{{ t('status') }}</h1>
+      <div class="mb-4">
+        <h1 class="text-2xl font-bold text-heading">{{ site.name || t('status') }}</h1>
+        <p v-if="site.description" class="mt-1 text-sm text-body">{{ site.description }}</p>
+      </div>
 
-      <div v-if="announcements.length" class="announcements">
-        <div v-for="a in announcements" :key="a.id" class="announcement">
-          <strong>{{ a.title }}</strong>
-          <span v-if="a.content" class="ann-content" v-html="renderMarkdown(a.content)"></span>
+      <div v-if="announcements.length" class="mb-4 flex flex-col gap-2">
+        <div
+          v-for="a in announcements"
+          :key="a.id"
+          class="flex flex-col gap-1 rounded-r border-l-4 border-brand bg-surface px-3 py-2 text-sm"
+        >
+          <strong class="text-heading">{{ a.title }}</strong>
+          <span v-if="a.content" class="markdown block text-xs opacity-80" v-html="renderMarkdown(a.content)"></span>
         </div>
       </div>
 
-      <div v-if="loading && monitors.length === 0" class="loading-shimmer">
-        <div v-for="i in 3" :key="i" class="shimmer-card"></div>
+      <div v-if="loading && monitors.length === 0" class="flex flex-col gap-3">
+        <div v-for="i in 3" :key="i" class="h-16 animate-pulse rounded-lg bg-surface"></div>
       </div>
-      <div v-else-if="error" class="error">{{ error }}</div>
-      <div v-else class="grid">
-        <TransitionGroup name="card-list">
-          <div v-for="m in monitors" :key="m.id" class="card">
-            <div class="card-top">
-              <StatusBadge :is-up="isUp(m)" />
-              <strong>{{ m.name }}</strong>
-              <span class="type-badge">{{ t(m.type || 'http') }}</span>
-            </div>
-            <div class="card-meta">
-              <a v-if="isHttp(m)" :href="m.url" target="_blank">{{ m.url }}</a>
-              <span v-else class="mono">tcp://{{ m.url }}</span>
-              <span>{{ isUp(m) ? `${m.last_response_time_ms}ms` : (m.last_error || t('unknown')) }}</span>
-              <span>{{ t('checked') }} {{ timeAgo(m.last_checked_at) }}</span>
-            </div>
-            <router-link :to="`/status/${m.slug}`" class="detail-link">{{ t('details') }}</router-link>
+      <div v-else-if="error" class="text-sm text-danger">{{ error }}</div>
+      <TransitionGroup
+        v-else
+        tag="div"
+        class="flex flex-col gap-3"
+        enter-from-class="translate-y-2 opacity-0"
+        enter-active-class="transition duration-300 ease-out"
+        move-class="transition-transform duration-300"
+      >
+        <div
+          v-for="m in monitors"
+          :key="m.id"
+          class="card transition hover:border-border hover:shadow-md"
+        >
+          <div class="mb-1 flex flex-wrap items-center gap-2">
+            <StatusBadge :is-up="isUp(m)" />
+            <strong class="text-heading">{{ m.name }}</strong>
+            <span class="badge">{{ t(m.type || 'http') }}</span>
           </div>
-        </TransitionGroup>
-      </div>
-      <div v-if="lastUpdated" class="last-updated" :key="lastUpdated">
+          <div class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-body">
+            <a v-if="isHttp(m)" :href="m.url" target="_blank" class="break-all text-body hover:underline">{{ m.url }}</a>
+            <span v-else class="font-mono">tcp://{{ m.url }}</span>
+            <span>{{ isUp(m) ? `${m.last_response_time_ms}ms` : failureText(m) }}</span>
+            <span v-if="!isUp(m) && m.incident_started_at" class="font-medium text-danger">
+              {{ t('outageFor') }} {{ elapsedText(m.incident_started_at) }}
+            </span>
+            <span>{{ t('checked') }} {{ timeAgo(m.last_checked_at) }}</span>
+          </div>
+          <router-link :to="`/status/${m.slug}`" class="text-sm text-brand hover:underline">{{ t('details') }}</router-link>
+        </div>
+      </TransitionGroup>
+      <div v-if="lastUpdated" :key="lastUpdated" class="mt-4 text-center text-xs text-body opacity-50">
         {{ t('lastUpdated') }}: {{ new Date(lastUpdated).toLocaleTimeString() }}
       </div>
     </template>
+
     <template v-else>
-      <div v-if="loading">{{ t('loading') }}</div>
-      <div v-else-if="error" class="error">{{ error }}</div>
-      <div v-else-if="detail" class="detail">
-        <h1>{{ detail.name }}</h1>
-        <div class="detail-status">
+      <div v-if="loading" class="text-sm text-body">{{ t('loading') }}</div>
+      <div v-else-if="error" class="text-sm text-danger">{{ error }}</div>
+      <div v-else-if="detail">
+        <h1 class="mb-2 text-2xl font-bold text-heading">{{ detail.name }}</h1>
+        <div class="mb-2 flex flex-wrap items-center gap-2">
           <StatusBadge :is-up="isUp(detail)" />
-          <span class="status-code">{{ isUp(detail) ? `${detail.last_status_code} - ${detail.last_response_time_ms}ms` : (detail.last_error || t('unknown')) }}</span>
+          <span class="break-all text-lg font-bold text-heading">
+            {{ isUp(detail) ? `${detail.last_status_code} - ${detail.last_response_time_ms}ms` : failureText(detail) }}
+          </span>
+          <span v-if="!isUp(detail) && activeIncident" class="text-sm font-medium text-danger">
+            {{ t('outageFor') }} {{ incidentDuration(activeIncident) }}
+          </span>
         </div>
-        <UptimeChart
+
+        <StatusLights
           v-model="chartRange"
           :checks="detail.recent_checks ?? []"
           :uptime-pct="detail.uptime_pct"
           @range-change="onRangeChange"
         />
-        <div v-if="chartLoading" class="chart-loading">{{ t('loading') }}</div>
-        <div v-if="lastUpdated" class="last-updated" :key="lastUpdated">
+        <div v-if="chartLoading" class="py-4 text-center text-sm text-body">{{ t('loading') }}</div>
+
+        <section class="mt-6">
+          <h2 class="mb-2 flex items-center gap-2 text-base font-semibold text-heading">
+            {{ t('incidentLog') }}
+            <span class="rounded bg-danger/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-danger">{{ t('permanent') }}</span>
+          </h2>
+          <div v-if="!detail.incidents?.length" class="py-2 text-sm text-body opacity-70">{{ t('noIncidents') }}</div>
+          <div v-else class="overflow-x-auto">
+            <table class="w-full border-collapse text-sm">
+              <thead>
+                <tr class="text-body">
+                  <th class="border-b border-border px-2 py-1.5 text-left font-semibold opacity-70">{{ t('time') }}</th>
+                  <th class="border-b border-border px-2 py-1.5 text-left font-semibold opacity-70">{{ t('statusCode') }}</th>
+                  <th class="border-b border-border px-2 py-1.5 text-left font-semibold opacity-70">{{ t('errorDetail') }}</th>
+                  <th class="border-b border-border px-2 py-1.5 text-left font-semibold opacity-70">{{ t('duration') }}</th>
+                  <th class="border-b border-border px-2 py-1.5 text-left font-semibold opacity-70">{{ t('response') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="inc in detail.incidents" :key="inc.id">
+                  <td class="border-b border-border px-2 py-2 align-top font-mono text-xs">{{ incidentTime(inc.created_at) }}</td>
+                  <td class="border-b border-border px-2 py-2 align-top font-mono" :class="codeClass(inc.status_code)">{{ inc.status_code ?? '—' }}</td>
+                  <td class="border-b border-border px-2 py-2 align-top text-danger break-words">{{ inc.error || '—' }}</td>
+                  <td class="border-b border-border px-2 py-2 align-top font-mono" :class="inc.resolved_at ? '' : 'text-danger'">{{ incidentDuration(inc) }}</td>
+                  <td class="border-b border-border px-2 py-2 align-top font-mono">{{ inc.response_time_ms != null ? `${inc.response_time_ms}ms` : '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div v-if="lastUpdated" :key="lastUpdated" class="mt-4 text-center text-xs text-body opacity-50">
           {{ t('lastUpdated') }}: {{ new Date(lastUpdated).toLocaleTimeString() }}
         </div>
-        <router-link to="/status" class="back-link">{{ t('allStatus') }}</router-link>
+        <router-link to="/status" class="mt-4 inline-block text-sm text-brand hover:underline">{{ t('allStatus') }}</router-link>
       </div>
     </template>
   </div>
 </template>
-
-<style scoped>
-.status-page { max-width: 960px; margin: 0 auto; padding: 2rem 1rem; }
-h1 { font-size: 1.5rem; margin-bottom: 1rem; color: var(--color-heading); }
-.announcements { margin-bottom: 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
-.announcement {
-  border-left: 3px solid hsla(160, 100%, 37%, 1);
-  padding: 0.5rem 0.75rem;
-  background: var(--color-background-soft);
-  border-radius: 0 0.25rem 0.25rem 0;
-  font-size: 0.9rem;
-  display: flex; flex-direction: column; gap: 0.25rem;
-}
-.announcement strong { color: var(--color-heading); }
-.grid { display: flex; flex-direction: column; gap: 0.75rem; }
-.card {
-  border: 1px solid var(--color-border); border-radius: 0.5rem; padding: 1rem;
-  transition: border-color 0.5s ease, box-shadow 0.5s ease;
-}
-.card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
-.card-top { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; }
-.type-badge {
-  font-size: 0.65rem;
-  text-transform: uppercase;
-  background: var(--color-background-soft);
-  color: var(--color-text);
-  padding: 0.1rem 0.35rem;
-  border-radius: 0.2rem;
-  opacity: 0.7;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-}
-.mono { font-family: monospace; }
-.card-meta { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; font-size: 0.85rem; color: var(--color-text); margin-bottom: 0.5rem; }
-.card-meta a { color: var(--color-text); word-break: break-all; }
-.detail-link { font-size: 0.85rem; }
-.detail-status { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
-.status-code { font-size: 1.2rem; font-weight: bold; color: var(--color-heading); }
-.chart-loading { text-align: center; color: var(--color-text); padding: 1rem; font-size: 0.85rem; }
-.back-link { margin-top: 1rem; display: inline-block; }
-.error { color: #c00; }
-
-.last-updated {
-  text-align: center; font-size: 0.75rem; color: var(--color-text);
-  opacity: 0.5; margin-top: 1rem;
-  animation: fadeIn 0.6s ease;
-}
-
-.loading-shimmer { display: flex; flex-direction: column; gap: 0.75rem; }
-.shimmer-card {
-  height: 4.5rem; border-radius: 0.5rem;
-  background: linear-gradient(90deg, var(--color-background-soft) 25%, var(--color-background-mute) 50%, var(--color-background-soft) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.5s infinite;
-}
-
-.card-list-enter-active { transition: all 0.4s ease-out; }
-.card-list-leave-active { transition: all 0.3s ease-in; }
-.card-list-enter-from { opacity: 0; transform: translateY(12px); }
-.card-list-leave-to { opacity: 0; transform: translateX(20px); }
-.card-list-move { transition: transform 0.4s ease; }
-
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 0.5; } }
-@keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
-@media (max-width: 600px) {
-  .card-meta { flex-direction: column; gap: 0.25rem; }
-}
-</style>
-
-<style>
-.ann-content a { color: hsla(160, 100%, 37%, 1); }
-.ann-content code { background: var(--color-background-mute); padding: 0.1rem 0.3rem; border-radius: 0.2rem; font-size: 0.85em; }
-.ann-content ul { padding-left: 1.25rem; margin: 0.25rem 0; }
-.ann-content h2, .ann-content h3, .ann-content h4 { font-size: 0.95rem; margin: 0.25rem 0; color: var(--color-heading); }
-.ann-content p { margin: 0.25rem 0; }
-</style>

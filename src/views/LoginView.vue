@@ -42,30 +42,33 @@ async function submit() {
 </script>
 
 <template>
-  <div class="login-page">
-    <form @submit.prevent="submit">
-      <h2>{{ isRegister ? t('register') : t('login') }}</h2>
-      <div v-if="error" class="form-error">{{ error }}</div>
-      <label>{{ t('username') }}<input v-model="username" type="text" autocomplete="username" /></label>
-      <label>{{ t('password') }}<input v-model="password" type="password" autocomplete="current-password" /></label>
-      <button type="submit" :disabled="loading">{{ loading ? '...' : (isRegister ? t('register') : t('login')) }}</button>
-      <p class="toggle">
-        <a href="#" @click.prevent="isRegister = !isRegister; error = ''">
+  <div class="mx-auto mt-16 max-w-sm px-4">
+    <form
+      class="rounded-xl border border-border bg-surface p-6 shadow-sm"
+      @submit.prevent="submit"
+    >
+      <h2 class="mb-4 text-xl font-bold text-heading">{{ isRegister ? t('register') : t('login') }}</h2>
+      <div v-if="error" class="mb-3 text-sm text-danger">{{ error }}</div>
+      <label class="label">
+        {{ t('username') }}
+        <input v-model="username" type="text" autocomplete="username" class="input" />
+      </label>
+      <label class="label">
+        {{ t('password') }}
+        <input v-model="password" type="password" autocomplete="current-password" class="input" />
+      </label>
+      <button type="submit" class="btn btn-primary mt-2 w-full py-2" :disabled="loading">
+        {{ loading ? '...' : (isRegister ? t('register') : t('login')) }}
+      </button>
+      <p class="mt-4 text-center text-sm">
+        <a
+          href="#"
+          class="text-brand hover:underline"
+          @click.prevent="isRegister = !isRegister; error = ''"
+        >
           {{ isRegister ? t('alreadyHaveAccount') : t('noAccount') }}
         </a>
       </p>
     </form>
   </div>
 </template>
-
-<style scoped>
-.login-page { max-width: 380px; margin: 4rem auto; padding: 0 1rem; }
-h2 { margin-bottom: 1rem; color: var(--color-heading); }
-label { display: block; margin-bottom: 0.75rem; font-size: 0.85rem; color: var(--color-heading); }
-input { display: block; width: 100%; margin-top: 0.2rem; padding: 0.5rem; border: 1px solid var(--color-border); border-radius: 0.25rem; background: var(--color-background-soft); color: var(--color-heading); font-size: 0.95rem; }
-button { width: 100%; padding: 0.6rem; background: hsla(160, 100%, 37%, 1); color: #fff; border: 0; border-radius: 0.25rem; cursor: pointer; font-size: 0.95rem; margin-top: 0.5rem; }
-button:disabled { opacity: 0.6; cursor: default; }
-.toggle { text-align: center; margin-top: 1rem; font-size: 0.85rem; }
-.toggle a { color: var(--color-text); }
-.form-error { color: #c00; font-size: 0.85rem; margin-bottom: 0.75rem; }
-</style>

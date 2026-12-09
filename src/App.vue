@@ -36,90 +36,59 @@ async function onLogout() {
 </script>
 
 <template>
-  <header>
-    <nav>
-      <RouterLink to="/status">{{ t('status') }}</RouterLink>
+  <header class="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
+    <nav class="mx-auto flex max-w-5xl flex-wrap items-center gap-4 px-4 py-3 text-sm">
+      <RouterLink
+        to="/status"
+        class="text-body transition hover:text-heading aria-[current=page]:font-semibold aria-[current=page]:text-heading"
+      >{{ t('status') }}</RouterLink>
       <template v-if="token">
-        <RouterLink v-if="role === 'admin'" to="/admin">{{ t('admin') }}</RouterLink>
-        <a href="#" @click.prevent="openPwForm">{{ t('myPassword') }}</a>
-        <span class="user">{{ username }}</span>
-        <a href="#" class="logout" @click.prevent="onLogout">{{ t('logout') }}</a>
+        <RouterLink
+          v-if="role === 'admin'"
+          to="/admin"
+          class="text-body transition hover:text-heading aria-[current=page]:font-semibold aria-[current=page]:text-heading"
+        >{{ t('admin') }}</RouterLink>
+        <a href="#" class="cursor-pointer text-body transition hover:text-heading" @click.prevent="openPwForm">{{ t('myPassword') }}</a>
+        <span class="ml-auto text-xs font-medium text-heading">{{ username }}</span>
+        <a href="#" class="cursor-pointer text-xs text-body transition hover:text-heading" @click.prevent="onLogout">{{ t('logout') }}</a>
       </template>
       <template v-else>
-        <RouterLink to="/login">{{ t('login') }}</RouterLink>
+        <RouterLink
+          to="/login"
+          class="text-body transition hover:text-heading aria-[current=page]:font-semibold aria-[current=page]:text-heading"
+        >{{ t('login') }}</RouterLink>
       </template>
-      <span class="locale-switch">
-        <a href="#" :class="{ active: locale === 'zh' }" @click.prevent="setLocale('zh')">中文</a>
-        <a href="#" :class="{ active: locale === 'en' }" @click.prevent="setLocale('en')">EN</a>
+      <span class="flex items-center gap-2 text-xs" :class="token ? '' : 'ml-auto'">
+        <a
+          href="#"
+          :class="locale === 'zh' ? 'font-semibold opacity-100' : 'opacity-50 transition hover:opacity-100'"
+          @click.prevent="setLocale('zh')"
+        >中文</a>
+        <a
+          href="#"
+          :class="locale === 'en' ? 'font-semibold opacity-100' : 'opacity-50 transition hover:opacity-100'"
+          @click.prevent="setLocale('en')"
+        >EN</a>
       </span>
     </nav>
   </header>
 
   <RouterView />
 
-  <div v-if="showPwForm" class="modal-overlay" @click.self="showPwForm = false">
-    <div class="modal">
-      <h3>{{ t('changePassword') }}</h3>
-      <label>{{ t('oldPassword') }}<input v-model="oldPassword" type="password" /></label>
-      <label>{{ t('newPassword') }}<input v-model="newPassword" type="password" /></label>
-      <p v-if="pwError" class="pw-error">{{ pwError }}</p>
-      <div class="form-actions">
-        <button class="save-btn" @click="onSubmitPassword">{{ t('save') }}</button>
-        <button @click="showPwForm = false">{{ t('cancel') }}</button>
+  <div
+    v-if="showPwForm"
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+    @click.self="showPwForm = false"
+  >
+    <div class="w-full max-w-sm rounded-lg border border-border bg-background p-6 shadow-xl">
+      <h3 class="mb-4 text-base font-semibold text-heading">{{ t('changePassword') }}</h3>
+      <label class="label">{{ t('oldPassword') }}<input v-model="oldPassword" type="password" class="input" /></label>
+      <label class="label">{{ t('newPassword') }}<input v-model="newPassword" type="password" class="input" /></label>
+      <p v-if="pwError" class="mb-2 text-sm text-danger">{{ pwError }}</p>
+      <div class="mt-3 flex gap-2">
+        <button class="btn btn-primary" @click="onSubmitPassword">{{ t('save') }}</button>
+        <button class="btn" @click="showPwForm = false">{{ t('cancel') }}</button>
       </div>
     </div>
   </div>
 </template>
-
-<style scoped>
-header {
-  border-bottom: 1px solid var(--color-border);
-  padding: 0.75rem 1rem;
-}
-nav {
-  max-width: 960px;
-  margin: 0 auto;
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-}
-nav a {
-  color: var(--color-text);
-  text-decoration: none;
-  font-size: 0.95rem;
-  padding: 0.25rem 0;
-}
-nav a.router-link-exact-active {
-  color: var(--color-heading);
-  font-weight: 600;
-}
-.user { font-size: 0.85rem; color: var(--color-heading); margin-left: auto; }
-.logout { font-size: 0.85rem; }
-.locale-switch { margin-left: 0.5rem; display: flex; gap: 0.5rem; }
-.locale-switch a { font-size: 0.8rem; opacity: 0.5; }
-.locale-switch a.active { opacity: 1; font-weight: 600; }
-.modal-overlay {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.5);
-  display: flex; align-items: center; justify-content: center; z-index: 100;
-}
-.modal {
-  background: var(--color-background); padding: 1.5rem; border-radius: 0.5rem;
-  min-width: 320px; max-width: 400px;
-}
-.modal h3 { margin: 0 0 1rem; color: var(--color-heading); font-size: 1.1rem; }
-.modal label {
-  display: block; margin-bottom: 0.75rem; font-size: 0.85rem; color: var(--color-heading);
-}
-.modal input {
-  display: block; width: 100%; margin-top: 0.2rem; padding: 0.4rem;
-  border: 1px solid var(--color-border); border-radius: 0.25rem;
-  background: var(--color-background-soft); color: var(--color-heading); font-size: 0.9rem;
-}
-.pw-error { color: #c00; font-size: 0.85rem; margin: 0 0 0.5rem; }
-.form-actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
-.form-actions button {
-  padding: 0.4rem 0.8rem; border: 1px solid var(--color-border); border-radius: 0.25rem;
-  cursor: pointer; font-size: 0.85rem; background: var(--color-background); color: var(--color-text);
-}
-.form-actions .save-btn { background: hsla(160, 100%, 37%, 1); color: #fff; border-color: transparent; }
-</style>

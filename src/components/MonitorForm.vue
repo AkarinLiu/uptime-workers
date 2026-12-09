@@ -70,78 +70,54 @@ async function submit() {
 </script>
 
 <template>
-  <form class="monitor-form" @submit.prevent="submit">
-    <h3>{{ monitor ? t('editMonitor') : t('newMonitor') }}</h3>
-    <div v-if="error" class="form-error">{{ error }}</div>
-    <label>{{ t('name') }}<input v-model="name" type="text" required /></label>
-    <label>Slug <span class="md-hint">({{ t('optional') }})</span><input v-model="slug" type="text" placeholder="auto" /></label>
-    <label>{{ t('type') }}
-      <select v-model="type" class="type-select">
+  <form class="mb-4 max-w-lg rounded-lg border border-border bg-surface p-4" @submit.prevent="submit">
+    <h3 class="mb-3 text-base font-semibold text-heading">{{ monitor ? t('editMonitor') : t('newMonitor') }}</h3>
+    <div v-if="error" class="mb-2 text-sm text-danger">{{ error }}</div>
+
+    <label class="label">{{ t('name') }}<input v-model="name" type="text" required class="input" /></label>
+    <label class="label">
+      Slug <span class="text-xs font-normal text-body opacity-50">({{ t('optional') }})</span>
+      <input v-model="slug" type="text" placeholder="auto" class="input" />
+    </label>
+    <label class="label">
+      {{ t('type') }}
+      <select v-model="type" class="input cursor-pointer">
         <option v-for="tp in types" :key="tp" :value="tp">{{ t(tp) }}</option>
       </select>
     </label>
-    <label>{{ isTcp ? t('host') : t('url') }}<input v-model="url" :type="isTcp ? 'text' : 'url'" :placeholder="isTcp ? 'example.com:80' : 'https://example.com'" required /></label>
-    <label>{{ t('region') }}
-      <select v-model="region" class="type-select">
+    <label class="label">
+      {{ isTcp ? t('host') : t('url') }}
+      <input
+        v-model="url"
+        :type="isTcp ? 'text' : 'url'"
+        :placeholder="isTcp ? 'example.com:80' : 'https://example.com'"
+        required
+        class="input"
+      />
+    </label>
+    <label class="label">
+      {{ t('region') }}
+      <select v-model="region" class="input cursor-pointer">
         <option value="">{{ t('regionAuto') }}</option>
         <option v-for="id in REGION_IDS" :key="id" :value="id">{{ t(regionKey(id)) }}</option>
       </select>
     </label>
-    <fieldset class="notify-section">
-      <legend>{{ t('notify') }}</legend>
-      <label class="checkbox-label">
-        <input v-model.number="notifyEnabled" type="checkbox" :true-value="1" :false-value="0" />
+
+    <fieldset class="mb-3 rounded border border-border px-3 py-2">
+      <legend class="px-1 text-xs text-heading">{{ t('notify') }}</legend>
+      <label class="mb-1 flex cursor-pointer items-center gap-2 text-sm text-heading">
+        <input v-model.number="notifyEnabled" type="checkbox" :true-value="1" :false-value="0" class="h-4 w-4" />
         {{ t('notifyEnable') }}
       </label>
-      <label v-if="notifyEnabled" class="checkbox-label indent">
-        <input v-model.number="notifyOn4xx" type="checkbox" :true-value="1" :false-value="0" />
+      <label v-if="notifyEnabled" class="ml-6 mb-1 flex cursor-pointer items-center gap-2 text-sm text-heading">
+        <input v-model.number="notifyOn4xx" type="checkbox" :true-value="1" :false-value="0" class="h-4 w-4" />
         {{ t('notifyOn4xx') }}
       </label>
     </fieldset>
-    <div class="form-actions">
-      <button type="submit" :disabled="saving">{{ saving ? t('saving') : t('save') }}</button>
-      <button type="button" @click="emit('cancel')">{{ t('cancel') }}</button>
+
+    <div class="mt-3 flex gap-2">
+      <button type="submit" class="btn btn-primary" :disabled="saving">{{ saving ? t('saving') : t('save') }}</button>
+      <button type="button" class="btn" @click="emit('cancel')">{{ t('cancel') }}</button>
     </div>
   </form>
 </template>
-
-<style scoped>
-.monitor-form {
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
-  padding: 1rem;
-  margin-bottom: 1rem;
-  max-width: 480px;
-}
-h3 { margin-bottom: 0.75rem; color: var(--color-heading); font-size: 1rem; }
-label { display: block; margin-bottom: 0.5rem; font-size: 0.85rem; color: var(--color-heading); }
-input, select { display: block; width: 100%; margin-top: 0.2rem; padding: 0.4rem; border: 1px solid var(--color-border); border-radius: 0.25rem; background: var(--color-background-soft); color: var(--color-heading); font-size: 0.9rem; }
-.type-select { cursor: pointer; }
-.form-actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
-.form-actions button {
-  padding: 0.4rem 0.8rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.25rem;
-  cursor: pointer;
-  font-size: 0.85rem;
-  background: var(--color-background);
-  color: var(--color-text);
-}
-.form-actions button[type="submit"] {
-  background: hsla(160, 100%, 37%, 1);
-  color: #fff;
-  border-color: transparent;
-}
-.form-error { color: #c00; font-size: 0.85rem; margin-bottom: 0.5rem; }
-.notify-section {
-  border: 1px solid var(--color-border); border-radius: 0.25rem;
-  padding: 0.5rem 0.75rem; margin-bottom: 0.75rem;
-}
-.notify-section legend { font-size: 0.8rem; color: var(--color-heading); padding: 0 0.25rem; }
-.checkbox-label {
-  display: flex !important; align-items: center; gap: 0.4rem;
-  margin-bottom: 0.3rem !important; cursor: pointer; font-size: 0.85rem;
-}
-.checkbox-label input[type="checkbox"] { width: auto; margin-top: 0; }
-.checkbox-label.indent { margin-left: 1.5rem; }
-</style>

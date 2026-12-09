@@ -4,6 +4,8 @@ export interface AppSettings {
   interval_seconds: number;
   retention_days: number;
   webhook_url: string;
+  site_name: string;
+  site_description: string;
 }
 
 export async function getSettings(db: D1Database): Promise<AppSettings> {
@@ -14,6 +16,8 @@ export async function getSettings(db: D1Database): Promise<AppSettings> {
     interval_seconds: parseInt(settings["interval_seconds"] ?? "60", 10) || 60,
     retention_days: parseInt(settings["retention_days"] ?? "30", 10) || 30,
     webhook_url: settings["webhook_url"] ?? "",
+    site_name: settings["site_name"] ?? "",
+    site_description: settings["site_description"] ?? "",
   };
 }
 
@@ -35,7 +39,7 @@ export async function handleSettings(request: Request, env: Env): Promise<Respon
   }
 
   if (request.method === "PUT") {
-    const body = await request.json<{ interval_seconds?: number; retention_days?: number; webhook_url?: string }>();
+    const body = await request.json<{ interval_seconds?: number; retention_days?: number; webhook_url?: string; site_name?: string; site_description?: string }>();
     if (body.interval_seconds !== undefined) {
       await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('interval_seconds', ?)").bind(String(body.interval_seconds)).run();
     }
@@ -44,6 +48,12 @@ export async function handleSettings(request: Request, env: Env): Promise<Respon
     }
     if (body.webhook_url !== undefined) {
       await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('webhook_url', ?)").bind(body.webhook_url).run();
+    }
+    if (body.site_name !== undefined) {
+      await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('site_name', ?)").bind(String(body.site_name).slice(0, 100)).run();
+    }
+    if (body.site_description !== undefined) {
+      await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('site_description', ?)").bind(String(body.site_description).slice(0, 1000)).run();
     }
     const settings = await getSettings(db);
     return json(settings);

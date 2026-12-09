@@ -113,47 +113,28 @@ function selectRange(r: string) {
 </script>
 
 <template>
-  <div class="chart-wrap">
-    <div class="chart-toolbar">
-      <div class="range-btns">
+  <div class="mb-4">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex gap-1">
         <button
           v-for="r in RANGES"
           :key="r"
-          :class="{ active: selectedRange === r }"
+          class="cursor-pointer rounded border px-2.5 py-0.5 text-xs transition"
+          :class="selectedRange === r
+            ? 'border-transparent bg-brand text-white'
+            : 'border-border bg-surface text-body hover:bg-surface-mute'"
           @click="selectRange(r)"
         >
           {{ r }}
         </button>
       </div>
-      <span v-if="uptimePct != null" class="uptime">
-        {{ t('uptimeOverall') }}: <strong>{{ uptimePct }}%</strong>
+      <span v-if="uptimePct != null" class="text-xs text-body">
+        {{ t('uptimeOverall') }}: <strong class="text-heading">{{ uptimePct }}%</strong>
       </span>
     </div>
-    <div v-if="checks.length" class="chart-container">
+    <div v-if="checks.length" class="relative h-[300px]">
       <Line :data="chartData" :options="chartOptions" />
     </div>
-    <div v-else class="no-data">{{ t('noData') }}</div>
+    <div v-else class="py-8 text-center text-sm text-body">{{ t('noData') }}</div>
   </div>
 </template>
-
-<style scoped>
-.chart-wrap { margin-bottom: 1rem; }
-.chart-toolbar {
-  display: flex; justify-content: space-between; align-items: center;
-  flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;
-}
-.range-btns { display: flex; gap: 0.25rem; }
-.range-btns button {
-  padding: 0.2rem 0.6rem; font-size: 0.8rem;
-  border: 1px solid var(--color-border); border-radius: 0.25rem;
-  background: var(--color-background); color: var(--color-text);
-  cursor: pointer;
-}
-.range-btns button:hover { background: var(--color-background-soft); }
-.range-btns button.active {
-  background: hsla(160, 100%, 37%, 1); color: #fff; border-color: hsla(160, 100%, 37%, 1);
-}
-.uptime { font-size: 0.85rem; color: var(--color-text); }
-.chart-container { position: relative; height: 300px; }
-.no-data { text-align: center; color: var(--color-text); padding: 2rem; font-size: 0.9rem; }
-</style>

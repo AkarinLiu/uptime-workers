@@ -1,4 +1,5 @@
 import { parseRange } from "../range";
+import { getSettings } from "./settings";
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -15,13 +16,23 @@ export async function handleStatus(
   const slug = url.pathname.replace(/^\/api\/status\/?/, "");
 
   if (!slug) {
-    const [monitors, announcements] = await Promise.all([
+    const [monitors, announcements, settings] = await Promise.all([
       env.DB.prepare(
-        "SELECT id, slug, name, type, url, last_status_code, last_response_time_ms, last_error, last_checked_at FROM monitors WHERE enabled = 1 ORDER BY name"
+        `SELECT m.id, m.slug, m.name, m.type, m.url,
+          m.last_status_code, m.last_response_time_ms, m.last_error, m.last_checked_at,
+          (SELECT i.created_at FROM incidents i
+            WHERE i.monitor_id = m.id AND i.resolved_at IS NULL
+            ORDER BY i.created_at DESC LIMIT 1) AS incident_started_at
+        FROM monitors m WHERE m.enabled = 1 ORDER BY m.name`
       ).all(),
       env.DB.prepare("SELECT id, title, content, created_at FROM announcements WHERE active = 1 ORDER BY created_at DESC").all(),
+      getSettings(env.DB),
     ]);
-    return json({ monitors: monitors.results, announcements: announcements.results });
+    return json({
+      monitors: monitors.results,
+      announcements: announcements.results,
+      site: { name: settings.site_name, description: settings.site_description },
+    });
   }
 
   const monitor = await env.DB.prepare(
@@ -46,6 +57,8 @@ export async function handleStatus(
         ROUND(AVG(response_time_ms)) AS response_time_ms,
         ROUND(AVG(status_code)) AS status_code,
         CASE WHEN COUNT(status_code) = 0 AND COUNT(error) > 0 THEN 'down' ELSE NULL END AS error,
+        SUM(CASE WHEN error IS NOT NULL OR status_code IS NULL OR status_code >= 500 THEN 1 ELSE 0 END) AS failures,
+        SUM(CASE WHEN status_code >= 400 AND status_code < 500 THEN 1 ELSE 0 END) AS warns,
         COUNT(*) AS n,
         SUM(CASE WHEN error IS NULL AND status_code >= 200 AND status_code < 400 THEN 1 ELSE 0 END) AS up
       FROM checks
@@ -76,9 +89,21 @@ export async function handleStatus(
     up = rows.filter((c) => c.error == null && c.status_code != null && c.status_code >= 200 && c.status_code < 400).length;
   }
 
+  // Permanent incident archive is never subject to retention pruning.
+  const [incidents, settings] = await Promise.all([
+    env.DB.prepare(
+      "SELECT id, status_code, response_time_ms, error, resolved_at, duration_seconds, created_at FROM incidents WHERE monitor_id = ? ORDER BY created_at DESC LIMIT 200"
+    )
+      .bind(monitor.id as number)
+      .all(),
+    getSettings(env.DB),
+  ]);
+
   const result = {
     ...monitor,
     recent_checks: recentChecks.results,
+    incidents: incidents.results,
+    site: { name: settings.site_name, description: settings.site_description },
     uptime_pct: total > 0 ? Math.round((up / total) * 10000) / 100 : null,
   } as Record<string, unknown>;
   delete result.webhook_url;
