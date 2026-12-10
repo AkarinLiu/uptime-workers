@@ -35,9 +35,11 @@ async function listPayload(url: URL, env: Env) {
     getSettings(env.DB),
     // One grouped scan across every enabled monitor; the composite index on
     // (monitor_id, created_at) keeps the per-monitor range seek cheap.
+    // CAST(? AS INTEGER) is required: D1 binds JS numbers as REAL, and a REAL
+    // divisor turns the epoch division into float math (one group per row).
     env.DB.prepare(
       `SELECT c.monitor_id AS monitor_id,
-        datetime((strftime('%s', c.created_at) / ?) * ?, 'unixepoch') AS bucket,
+        datetime((strftime('%s', c.created_at) / CAST(? AS INTEGER)) * CAST(? AS INTEGER), 'unixepoch') AS bucket,
         MIN(c.created_at) AS from_at,
         MAX(c.created_at) AS to_at,
         ROUND(AVG(c.status_code)) AS status_code,
@@ -48,7 +50,7 @@ async function listPayload(url: URL, env: Env) {
         COUNT(*) AS n
       FROM checks c JOIN monitors m ON m.id = c.monitor_id
       WHERE m.enabled = 1 AND c.created_at >= datetime('now', ?)
-      GROUP BY c.monitor_id, (strftime('%s', c.created_at) / ?)
+      GROUP BY c.monitor_id, (strftime('%s', c.created_at) / CAST(? AS INTEGER))
       ORDER BY c.monitor_id, bucket`
     )
       .bind(strip.bucket, strip.bucket, strip.modifier, strip.bucket)
@@ -115,9 +117,11 @@ export async function handleStatus(
   let up = 0;
   if (range && range.bucket != null) {
     const b = range.bucket;
+    // CAST(? AS INTEGER) keeps the bucket division integral — D1 binds numbers
+    // as REAL, which would otherwise yield one group per check.
     recentChecks = await env.DB.prepare(
       `SELECT
-        datetime((strftime('%s', created_at) / ?) * ?, 'unixepoch') AS created_at,
+        datetime((strftime('%s', created_at) / CAST(? AS INTEGER)) * CAST(? AS INTEGER), 'unixepoch') AS created_at,
         ROUND(AVG(response_time_ms)) AS response_time_ms,
         ROUND(AVG(status_code)) AS status_code,
         CASE WHEN COUNT(status_code) = 0 AND COUNT(error) > 0 THEN 'down' ELSE NULL END AS error,
@@ -127,8 +131,8 @@ export async function handleStatus(
         SUM(CASE WHEN error IS NULL AND status_code >= 200 AND status_code < 400 THEN 1 ELSE 0 END) AS up
       FROM checks
       WHERE monitor_id = ? AND created_at >= datetime('now', ?)
-      GROUP BY (strftime('%s', created_at) / ?)
-      ORDER BY (strftime('%s', created_at) / ?)`
+      GROUP BY (strftime('%s', created_at) / CAST(? AS INTEGER))
+      ORDER BY (strftime('%s', created_at) / CAST(? AS INTEGER))`
     )
       .bind(b, b, monitor.id as number, range.modifier, b, b)
       .all();
