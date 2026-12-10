@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from '../composables/i18n'
-
-const RANGES = ['1h', '6h', '24h', '7d', '30d'] as const
+import { formatDateTime, timezoneLabel } from '../composables/timezone'
+import RangePicker from './RangePicker.vue'
 
 // Cap the number of rendered lights so a raw 24h range (up to 1440 checks)
 // still reads as an indicator strip instead of a wall of pixels.
@@ -41,6 +41,8 @@ const emit = defineEmits<{
 
 const selectedRange = defineModel<string>({ default: '24h' })
 const { t } = useI18n()
+
+watch(selectedRange, (r) => emit('range-change', r))
 
 const LEVEL_RANK: Record<Level, number> = { none: 0, up: 1, warn: 2, down: 3 }
 
@@ -101,7 +103,7 @@ const lights = computed<Light[]>(() => {
 })
 
 function formatTime(ts: string): string {
-  return new Date(ts + 'Z').toLocaleString()
+  return formatDateTime(ts)
 }
 
 function lightTitle(l: Light): string {
@@ -109,12 +111,7 @@ function lightTitle(l: Light): string {
   const detail = l.error ? `Error: ${l.error}` : `${t('statusCode')}: ${l.codes}`
   const count = l.count > 1 ? ` · ${l.count} ${t('checks')}` : ''
   const failed = l.failed > 0 ? ` · ${l.failed} ${t('down')}` : ''
-  return `${span} · ${detail}${count}${failed}`
-}
-
-function selectRange(r: string) {
-  selectedRange.value = r
-  emit('range-change', r)
+  return `${span} (${timezoneLabel()}) · ${detail}${count}${failed}`
 }
 </script>
 
@@ -122,17 +119,7 @@ function selectRange(r: string) {
   <div class="mb-4">
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div class="flex gap-1">
-        <button
-          v-for="r in RANGES"
-          :key="r"
-          class="cursor-pointer rounded border px-2.5 py-0.5 text-xs transition"
-          :class="selectedRange === r
-            ? 'border-transparent bg-brand text-white'
-            : 'border-border bg-surface text-body hover:bg-surface-mute'"
-          @click="selectRange(r)"
-        >
-          {{ r }}
-        </button>
+        <RangePicker v-model="selectedRange" />
       </div>
       <span v-if="uptimePct != null" class="text-xs text-body">
         {{ t('uptimeOverall') }}: <strong class="text-heading">{{ uptimePct }}%</strong>

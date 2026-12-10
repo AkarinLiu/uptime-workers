@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useAuth } from '../composables/auth'
 import { useI18n } from '../composables/i18n'
 import { regionKey } from '../composables/regions'
+import { TIMEZONES } from '../composables/timezone'
 import { renderMarkdown } from '../composables/markdown'
 import StatusBadge from '../components/StatusBadge.vue'
 import MonitorForm from '../components/MonitorForm.vue'
@@ -32,6 +33,7 @@ const settingsSiteDescription = ref('')
 const settingsWebhookUrl = ref('')
 const settingsInterval = ref(60)
 const settingsRetention = ref(30)
+const settingsTimezone = ref('UTC')
 const settingsSaving = ref(false)
 const testWebhookSending = ref(false)
 const testWebhookMsg = ref('')
@@ -91,6 +93,7 @@ async function loadSettings() {
     settingsWebhookUrl.value = s.webhook_url
     settingsInterval.value = s.interval_seconds
     settingsRetention.value = s.retention_days
+    settingsTimezone.value = s.timezone ?? 'UTC'
   }
 }
 
@@ -106,6 +109,7 @@ async function saveSettings() {
         webhook_url: settingsWebhookUrl.value,
         interval_seconds: settingsInterval.value,
         retention_days: settingsRetention.value,
+        timezone: settingsTimezone.value,
       }),
     })
   } finally { settingsSaving.value = false }
@@ -341,6 +345,11 @@ onMounted(async () => { await loadMonitors(); await loadAnnouncements(); await l
       <div class="max-w-lg">
         <label class="label">{{ t('siteName') }}<input v-model="settingsSiteName" type="text" maxlength="100" class="input" /></label>
         <label class="label">{{ t('siteDescription') }}<textarea v-model="settingsSiteDescription" rows="3" maxlength="1000" class="input"></textarea></label>
+        <label class="label">{{ t('timezone') }}
+          <select v-model="settingsTimezone" class="input">
+            <option v-for="tz in TIMEZONES" :key="tz" :value="tz">{{ tz }}</option>
+          </select>
+        </label>
         <label class="label">{{ t('webhookUrl') }}</label>
         <div class="flex gap-2">
           <input v-model="settingsWebhookUrl" type="url" placeholder="https://..." class="input flex-1" />

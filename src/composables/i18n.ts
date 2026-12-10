@@ -118,6 +118,9 @@ const messages: Record<string, Record<string, string>> = {
     region_oc: '大洋洲',
     region_afr: '非洲',
     region_me: '中东',
+    timezone: '时区',
+    siteDefault: '站点默认',
+    noDataInRange: '该时间段无数据',
   },
   en: {
     status: 'Status',
@@ -236,6 +239,9 @@ const messages: Record<string, Record<string, string>> = {
     region_oc: 'Oceania',
     region_afr: 'Africa',
     region_me: 'Middle East',
+    timezone: 'Timezone',
+    siteDefault: 'Site default',
+    noDataInRange: 'No checks in this range',
   },
 }
 

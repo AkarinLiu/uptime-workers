@@ -5,6 +5,9 @@ import { useI18n } from '../composables/i18n'
 import { renderMarkdown } from '../composables/markdown'
 import StatusBadge from '../components/StatusBadge.vue'
 import StatusLights from '../components/StatusLights.vue'
+import MonitorLights from '../components/MonitorLights.vue'
+import RangePicker from '../components/RangePicker.vue'
+import { formatDateTime, setSiteTimezone } from '../composables/timezone'
 
 const route = useRoute()
 const { t } = useI18n()
@@ -16,6 +19,8 @@ const loading = ref(false)
 const error = ref('')
 const chartRange = ref('24h')
 const chartLoading = ref(false)
+const listRange = ref('24h')
+const listRangeLoading = ref(false)
 const lastUpdated = ref<string | null>(null)
 const polling = ref(false)
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -35,7 +40,7 @@ function failureText(m: any) {
 }
 
 function incidentTime(ts: string) {
-  return new Date(ts + 'Z').toLocaleString()
+  return formatDateTime(ts)
 }
 
 function codeClass(code: number | null) {
@@ -98,13 +103,18 @@ async function load(slug: string | undefined) {
 }
 
 async function loadList() {
-  const res = await fetch('/api/status/')
-  const data = await res.json()
-  monitors.value = data.monitors || data
-  announcements.value = data.announcements || []
-  if (data.site) site.value = data.site
-  document.title = site.value.name || t('status')
-  lastUpdated.value = new Date().toISOString()
+  try {
+    const res = await fetch(`/api/status/?range=${listRange.value}`)
+    const data = await res.json()
+    monitors.value = data.monitors || data
+    announcements.value = data.announcements || []
+    if (data.site) site.value = data.site
+    setSiteTimezone(data.site?.timezone)
+    document.title = site.value.name || t('status')
+    lastUpdated.value = new Date().toISOString()
+  } finally {
+    listRangeLoading.value = false
+  }
 }
 
 async function loadDetail(slug: string) {
@@ -115,6 +125,7 @@ async function loadDetail(slug: string) {
     if (res.ok) {
       detail.value = data
       if (data.site) site.value = data.site
+      setSiteTimezone(data.site?.timezone)
       document.title = data.site?.name ? `${data.name} · ${data.site.name}` : data.name
       lastUpdated.value = new Date().toISOString()
     }
@@ -161,6 +172,12 @@ watch(() => route.params.slug, (slug) => {
   startPolling()
 }, { immediate: true })
 
+watch(listRange, () => {
+  if (route.params.slug) return
+  listRangeLoading.value = true
+  loadList()
+})
+
 onBeforeUnmount(stopPolling)
 </script>
 
@@ -183,6 +200,10 @@ onBeforeUnmount(stopPolling)
         </div>
       </div>
 
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <RangePicker v-model="listRange" />
+      </div>
+
       <div v-if="loading && monitors.length === 0" class="flex flex-col gap-3">
         <div v-for="i in 3" :key="i" class="h-16 animate-pulse rounded-lg bg-surface"></div>
       </div>
@@ -190,7 +211,8 @@ onBeforeUnmount(stopPolling)
       <TransitionGroup
         v-else
         tag="div"
-        class="flex flex-col gap-3"
+        class="flex flex-col gap-3 transition-opacity"
+        :class="listRangeLoading ? 'opacity-50' : ''"
         enter-from-class="translate-y-2 opacity-0"
         enter-active-class="transition duration-300 ease-out"
         move-class="transition-transform duration-300"
@@ -214,11 +236,12 @@ onBeforeUnmount(stopPolling)
             </span>
             <span>{{ t('checked') }} {{ timeAgo(m.last_checked_at) }}</span>
           </div>
+          <MonitorLights class="mb-2" :lights="m.lights ?? []" :range="listRange" />
           <router-link :to="`/status/${m.slug}`" class="text-sm text-brand hover:underline">{{ t('details') }}</router-link>
         </div>
       </TransitionGroup>
       <div v-if="lastUpdated" :key="lastUpdated" class="mt-4 text-center text-xs text-body opacity-50">
-        {{ t('lastUpdated') }}: {{ new Date(lastUpdated).toLocaleTimeString() }}
+        {{ t('lastUpdated') }}: {{ formatDateTime(lastUpdated) }}
       </div>
     </template>
 
@@ -276,7 +299,7 @@ onBeforeUnmount(stopPolling)
         </section>
 
         <div v-if="lastUpdated" :key="lastUpdated" class="mt-4 text-center text-xs text-body opacity-50">
-          {{ t('lastUpdated') }}: {{ new Date(lastUpdated).toLocaleTimeString() }}
+          {{ t('lastUpdated') }}: {{ formatDateTime(lastUpdated) }}
         </div>
         <router-link to="/status" class="mt-4 inline-block text-sm text-brand hover:underline">{{ t('allStatus') }}</router-link>
       </div>

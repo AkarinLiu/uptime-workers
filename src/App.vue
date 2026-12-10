@@ -1,12 +1,20 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { useAuth } from './composables/auth'
 import { useI18n } from './composables/i18n'
+import { useTimezone } from './composables/timezone'
 
 const { token, username, role, logout, changeOwnPassword } = useAuth()
 const { locale, t, setLocale } = useI18n()
+const { override: tzOverride, siteTimezone, setOverride: setTimezone, label: timezoneLabel, options: timezoneOptions } = useTimezone()
 const router = useRouter()
+
+const siteDefaultLabel = computed(() => `${t('siteDefault')} (${timezoneLabel(siteTimezone.value)})`)
+
+function onTimezoneChange(e: Event) {
+  setTimezone((e.target as HTMLSelectElement).value)
+}
 
 const showPwForm = ref(false)
 const oldPassword = ref('')
@@ -58,6 +66,15 @@ async function onLogout() {
           class="text-body transition hover:text-heading aria-[current=page]:font-semibold aria-[current=page]:text-heading"
         >{{ t('login') }}</RouterLink>
       </template>
+      <select
+        class="cursor-pointer rounded border border-border bg-surface px-1.5 py-0.5 text-xs text-body outline-none transition hover:bg-surface-mute focus:border-brand"
+        :value="tzOverride"
+        :title="t('timezone')"
+        @change="onTimezoneChange"
+      >
+        <option value="">{{ siteDefaultLabel }}</option>
+        <option v-for="z in timezoneOptions()" :key="z.value" :value="z.value">{{ z.label }}</option>
+      </select>
       <span class="flex items-center gap-2 text-xs" :class="token ? '' : 'ml-auto'">
         <a
           href="#"

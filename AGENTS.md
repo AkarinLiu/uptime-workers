@@ -46,13 +46,15 @@ npm run cf-typegen   # wrangler types → regenerates worker-configuration.d.ts
 - D1 (SQLite). Tables: `users`, `sessions`, `monitors`, `checks`, `announcements`, `settings`.
 - `initDb()` runs `CREATE TABLE IF NOT EXISTS` plus best-effort `ALTER TABLE ... ADD COLUMN` in try/catch — no migration framework.
 - `monitors` supports `type` `"http"` | `"tcp"`; per-monitor `webhook_url` / `notify_enabled` / `notify_on_4xx` columns exist, but `cron.ts` currently reads the global `settings.webhook_url` for delivery.
-- `settings` is a key/value table: `interval_seconds`, `retention_days`, `webhook_url` (global defaults), managed via `/api/settings`.
+- `settings` is a key/value table: `interval_seconds`, `retention_days`, `webhook_url`, `timezone` (global defaults), managed via `/api/settings`.
 - Checks older than `retention_days` are purged per monitor by the cron job; `/api/checks/purge` forces it manually.
 
 ## Checks
 
 - `http` monitors: `fetch` with a 15s timeout. `tcp` monitors: `cloudflare:sockets` connect to `host:port`.
 - `GET /api/checks?range=1h|6h|24h|7d|30d` uses `server/range.ts` to bucket long ranges into hourly/daily averages; shorter ranges return raw checks (capped at 2000).
+- `GET /api/status/?range=` returns the monitor list plus per-monitor bucketed `lights` (60-slot strip data from `STRIP_CONF`); the response is edge-cached for 60s via `caches.default`. Detail responses include the site `timezone` too.
+- Display timezone: `settings.timezone` is the site default; visitors can override it in the header (persisted to `localStorage` as `tz`). All public status-page absolute times go through `src/composables/timezone.ts`.
 
 ## No Test Suite
 

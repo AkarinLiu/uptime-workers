@@ -1,4 +1,5 @@
 import { verifySession } from "../auth";
+import { DEFAULT_TIMEZONE, isValidTimezone } from "../timezones";
 
 export interface AppSettings {
   interval_seconds: number;
@@ -6,6 +7,7 @@ export interface AppSettings {
   webhook_url: string;
   site_name: string;
   site_description: string;
+  timezone: string;
 }
 
 export async function getSettings(db: D1Database): Promise<AppSettings> {
@@ -18,6 +20,9 @@ export async function getSettings(db: D1Database): Promise<AppSettings> {
     webhook_url: settings["webhook_url"] ?? "",
     site_name: settings["site_name"] ?? "",
     site_description: settings["site_description"] ?? "",
+    timezone: isValidTimezone(settings["timezone"] ?? "")
+      ? settings["timezone"]!
+      : DEFAULT_TIMEZONE,
   };
 }
 
@@ -39,7 +44,7 @@ export async function handleSettings(request: Request, env: Env): Promise<Respon
   }
 
   if (request.method === "PUT") {
-    const body = await request.json<{ interval_seconds?: number; retention_days?: number; webhook_url?: string; site_name?: string; site_description?: string }>();
+    const body = await request.json<{ interval_seconds?: number; retention_days?: number; webhook_url?: string; site_name?: string; site_description?: string; timezone?: string }>();
     if (body.interval_seconds !== undefined) {
       await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('interval_seconds', ?)").bind(String(body.interval_seconds)).run();
     }
@@ -54,6 +59,10 @@ export async function handleSettings(request: Request, env: Env): Promise<Respon
     }
     if (body.site_description !== undefined) {
       await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('site_description', ?)").bind(String(body.site_description).slice(0, 1000)).run();
+    }
+    // Unknown zones are ignored rather than rejected — the preset list is the contract.
+    if (body.timezone !== undefined && isValidTimezone(body.timezone)) {
+      await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('timezone', ?)").bind(body.timezone).run();
     }
     const settings = await getSettings(db);
     return json(settings);
