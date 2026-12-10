@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useI18n } from '../composables/i18n'
-import { formatDateTime, timezoneLabel } from '../composables/timezone'
 import RangePicker from './RangePicker.vue'
+import LightStrip from './LightStrip.vue'
+import type { StripLight } from './strip-light'
 
 // Cap the number of rendered lights so a raw 24h range (up to 1440 checks)
 // still reads as an indicator strip instead of a wall of pixels.
@@ -45,13 +46,6 @@ const { t } = useI18n()
 watch(selectedRange, (r) => emit('range-change', r))
 
 const LEVEL_RANK: Record<Level, number> = { none: 0, up: 1, warn: 2, down: 3 }
-
-const LEVEL_CLASS: Record<Level, string> = {
-  up: 'bg-ok',
-  warn: 'bg-warn',
-  down: 'bg-danger',
-  none: 'bg-gray-400',
-}
 
 function levelOf(c: CheckRow): Level {
   // Aggregated buckets expose counts: any failure in the window tops it red.
@@ -102,17 +96,14 @@ const lights = computed<Light[]>(() => {
   return out
 })
 
-function formatTime(ts: string): string {
-  return formatDateTime(ts)
-}
-
-function lightTitle(l: Light): string {
-  const span = l.from === l.to ? formatTime(l.from) : `${formatTime(l.from)} – ${formatTime(l.to)}`
-  const detail = l.error ? `Error: ${l.error}` : `${t('statusCode')}: ${l.codes}`
-  const count = l.count > 1 ? ` · ${l.count} ${t('checks')}` : ''
-  const failed = l.failed > 0 ? ` · ${l.failed} ${t('down')}` : ''
-  return `${span} (${timezoneLabel()}) · ${detail}${count}${failed}`
-}
+const strip = computed<StripLight[]>(() => lights.value.map((l) => ({
+  level: l.level,
+  from: l.from,
+  to: l.to,
+  count: l.count,
+  failed: l.failed,
+  detail: l.error ? `Error: ${l.error}` : `${t('statusCode')}: ${l.codes}`,
+})))
 </script>
 
 <template>
@@ -126,21 +117,7 @@ function lightTitle(l: Light): string {
       </span>
     </div>
 
-    <div
-      v-if="lights.length"
-      class="flex h-8 items-stretch gap-0.5 rounded-md border border-border bg-surface p-1"
-      role="list"
-    >
-      <span
-        v-for="(l, i) in lights"
-        :key="i"
-        class="min-w-0.5 flex-1 rounded-sm transition hover:scale-y-105 hover:brightness-110"
-        :class="LEVEL_CLASS[l.level]"
-        role="listitem"
-        :title="lightTitle(l)"
-      ></span>
-    </div>
-    <div v-else class="py-8 text-center text-sm text-body">{{ t('noData') }}</div>
+    <LightStrip :lights="strip" :range="selectedRange" />
 
     <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-body opacity-80">
       <span class="inline-flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 rounded-sm bg-ok"></i>{{ t('up') }}</span>
