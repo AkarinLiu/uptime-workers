@@ -57,6 +57,7 @@ onMounted(load)
       <h1 class="mb-2 text-2xl font-bold text-heading">{{ monitor.name }}</h1>
       <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <span class="badge">{{ t(monitor.type || 'http') }}</span>
+        <span v-if="!monitor.enabled" class="badge-paused">{{ t('paused') }}</span>
         <span v-if="monitor.region" class="badge">{{ t(regionKey(monitor.region)) }}</span>
         <a
           v-if="!monitor.type || monitor.type === 'http'"

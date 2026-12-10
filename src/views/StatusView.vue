@@ -223,15 +223,16 @@ onBeforeUnmount(stopPolling)
           class="card transition hover:border-border hover:shadow-md"
         >
           <div class="mb-1 flex flex-wrap items-center gap-2">
-            <StatusBadge :is-up="isUp(m)" />
+            <StatusBadge v-if="m.enabled !== 0" :is-up="isUp(m)" />
+            <span v-else class="badge-paused">{{ t('paused') }}</span>
             <strong class="text-heading">{{ m.name }}</strong>
             <span class="badge">{{ t(m.type || 'http') }}</span>
           </div>
           <div class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-body">
             <a v-if="isHttp(m)" :href="m.url" target="_blank" class="break-all text-body hover:underline">{{ m.url }}</a>
             <span v-else class="font-mono">tcp://{{ m.url }}</span>
-            <span>{{ isUp(m) ? `${m.last_response_time_ms}ms` : failureText(m) }}</span>
-            <span v-if="!isUp(m) && m.incident_started_at" class="font-medium text-danger">
+            <span v-if="m.enabled !== 0">{{ isUp(m) ? `${m.last_response_time_ms}ms` : failureText(m) }}</span>
+            <span v-if="m.enabled !== 0 && !isUp(m) && m.incident_started_at" class="font-medium text-danger">
               {{ t('outageFor') }} {{ elapsedText(m.incident_started_at) }}
             </span>
             <span>{{ t('checked') }} {{ timeAgo(m.last_checked_at) }}</span>
@@ -251,13 +252,19 @@ onBeforeUnmount(stopPolling)
       <div v-else-if="detail">
         <h1 class="mb-2 text-2xl font-bold text-heading">{{ detail.name }}</h1>
         <div class="mb-2 flex flex-wrap items-center gap-2">
-          <StatusBadge :is-up="isUp(detail)" />
-          <span class="break-all text-lg font-bold text-heading">
-            {{ isUp(detail) ? `${detail.last_status_code} - ${detail.last_response_time_ms}ms` : failureText(detail) }}
-          </span>
-          <span v-if="!isUp(detail) && activeIncident" class="text-sm font-medium text-danger">
-            {{ t('outageFor') }} {{ incidentDuration(activeIncident) }}
-          </span>
+          <template v-if="detail.enabled === 0">
+            <span class="badge-paused">{{ t('paused') }}</span>
+            <span class="text-sm text-body opacity-70">{{ t('checked') }} {{ timeAgo(detail.last_checked_at) }}</span>
+          </template>
+          <template v-else>
+            <StatusBadge :is-up="isUp(detail)" />
+            <span class="break-all text-lg font-bold text-heading">
+              {{ isUp(detail) ? `${detail.last_status_code} - ${detail.last_response_time_ms}ms` : failureText(detail) }}
+            </span>
+            <span v-if="!isUp(detail) && activeIncident" class="text-sm font-medium text-danger">
+              {{ t('outageFor') }} {{ incidentDuration(activeIncident) }}
+            </span>
+          </template>
         </div>
 
         <StatusLights

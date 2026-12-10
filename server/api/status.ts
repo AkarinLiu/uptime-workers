@@ -24,12 +24,12 @@ async function listPayload(url: URL, env: Env) {
   const strip = parseStripRange(url.searchParams.get("range"));
   const [monitors, announcements, settings, buckets] = await Promise.all([
     env.DB.prepare(
-      `SELECT m.id, m.slug, m.name, m.type, m.url,
+      `SELECT m.id, m.slug, m.name, m.type, m.url, m.enabled,
         m.last_status_code, m.last_response_time_ms, m.last_error, m.last_checked_at,
         (SELECT i.created_at FROM incidents i
           WHERE i.monitor_id = m.id AND i.resolved_at IS NULL
           ORDER BY i.created_at DESC LIMIT 1) AS incident_started_at
-      FROM monitors m WHERE m.enabled = 1 ORDER BY m.name`
+      FROM monitors m ORDER BY m.name`
     ).all(),
     env.DB.prepare("SELECT id, title, content, created_at FROM announcements WHERE active = 1 ORDER BY created_at DESC").all(),
     getSettings(env.DB),
@@ -49,7 +49,7 @@ async function listPayload(url: URL, env: Env) {
         SUM(CASE WHEN c.status_code >= 400 AND c.status_code < 500 THEN 1 ELSE 0 END) AS warns,
         COUNT(*) AS n
       FROM checks c JOIN monitors m ON m.id = c.monitor_id
-      WHERE m.enabled = 1 AND c.created_at >= datetime('now', ?)
+      WHERE c.created_at >= datetime('now', ?)
       GROUP BY c.monitor_id, (strftime('%s', c.created_at) / CAST(? AS INTEGER))
       ORDER BY c.monitor_id, bucket`
     )
@@ -102,7 +102,7 @@ export async function handleStatus(
   }
 
   const monitor = await env.DB.prepare(
-    "SELECT * FROM monitors WHERE slug = ? AND enabled = 1"
+    "SELECT * FROM monitors WHERE slug = ?"
   )
     .bind(slug)
     .first();

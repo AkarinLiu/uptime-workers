@@ -201,7 +201,7 @@ export async function handleChecks(
     const b = conf.bucket;
     checks = await db.prepare(
       `SELECT
-        datetime((strftime('%s', created_at) / ?) * ?, 'unixepoch') AS created_at,
+        datetime((strftime('%s', created_at) / CAST(? AS INTEGER)) * CAST(? AS INTEGER), 'unixepoch') AS created_at,
         ROUND(AVG(response_time_ms)) AS response_time_ms,
         ROUND(AVG(status_code)) AS status_code,
         CASE WHEN COUNT(status_code) = 0 AND COUNT(error) > 0 THEN 'down' ELSE NULL END AS error,
@@ -209,8 +209,8 @@ export async function handleChecks(
         SUM(CASE WHEN error IS NULL AND status_code >= 200 AND status_code < 400 THEN 1 ELSE 0 END) AS up
       FROM checks
       WHERE monitor_id = ? AND created_at >= datetime('now', ?)
-      GROUP BY (strftime('%s', created_at) / ?)
-      ORDER BY (strftime('%s', created_at) / ?)`
+      GROUP BY (strftime('%s', created_at) / CAST(? AS INTEGER))
+      ORDER BY (strftime('%s', created_at) / CAST(? AS INTEGER))`
     )
       .bind(b, b, parseInt(monitorId), conf.modifier, b, b)
       .all();

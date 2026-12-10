@@ -54,6 +54,7 @@ npm run cf-typegen   # wrangler types → regenerates worker-configuration.d.ts
 - `http` monitors: `fetch` with a 15s timeout. `tcp` monitors: `cloudflare:sockets` connect to `host:port`.
 - `GET /api/checks?range=1h|6h|24h|7d|30d` uses `server/range.ts` to bucket long ranges into hourly/daily averages; shorter ranges return raw checks (capped at 2000).
 - `GET /api/status/?range=` returns the monitor list plus per-monitor bucketed `lights` (60-slot strip data from `STRIP_CONF`); the response is edge-cached for 60s via `caches.default`. Detail responses include the site `timezone` too.
+- Pausing a monitor sets `monitors.enabled = 0`; the cron stops checking it, but status endpoints no longer filter on `enabled`, so the monitor stays visible (with a "paused" badge) on the list and detail pages.
 - Display timezone: `settings.timezone` is the site default; visitors can override it in the header (persisted to `localStorage` as `tz`). All public status-page absolute times go through `src/composables/timezone.ts`.
 
 ## No Test Suite

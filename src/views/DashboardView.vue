@@ -384,6 +384,7 @@ onMounted(async () => { await loadMonitors(); await loadAnnouncements(); await l
             <StatusBadge :is-up="isUp(m)" />
             <strong class="text-heading">{{ m.name }}</strong>
             <span class="badge">{{ t(m.type || 'http') }}</span>
+            <span v-if="!m.enabled" class="badge-paused">{{ t('paused') }}</span>
             <span v-if="m.region" class="badge">{{ t(regionKey(m.region)) }}</span>
             <span class="text-xs text-body opacity-70">/status/{{ m.slug }}</span>
           </div>
