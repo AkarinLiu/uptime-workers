@@ -44,6 +44,10 @@ export async function initDb(db: D1Database) {
     )`),
     // composite index so range/cleanup queries seek instead of scanning a monitor's whole history
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_checks_monitor_created ON checks(monitor_id, created_at)`),
+    // the homepage strip query filters by time across every monitor, so it needs
+    // a time-major index; otherwise SQLite scans the whole monitor-major index
+    // (i.e. the full 30-day history) even for a 1-hour range.
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_checks_created_monitor ON checks(created_at, monitor_id)`),
     db.prepare(`DROP INDEX IF EXISTS idx_checks_monitor_id`),
     db.prepare(`DROP INDEX IF EXISTS idx_checks_created_at`),
     // permanent incident archive: unlike `checks`, rows here are never purged
@@ -72,11 +76,23 @@ export async function initDb(db: D1Database) {
     )`),
   ]);
 
-  await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('interval_seconds', '60')").run();
-  await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('retention_days', '30')").run();
-  await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('webhook_url', '')").run();
-  await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('site_name', '')").run();
-  await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('site_description', '')").run();
+  // Cheap gate: the default seeds and legacy column back-fills below only
+  // matter once per database. Without it every cold start pays ~13 extra D1
+  // round trips (the ALTERs are guaranteed to fail once the columns exist),
+  // which shows up as a slow first request after an isolate recycle. Bump the
+  // version literal when adding another one-shot back-fill.
+  const marked = await db
+    .prepare("SELECT value FROM settings WHERE key = 'schema_version'")
+    .first<{ value: string }>();
+  if (marked) return;
+
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('interval_seconds', '60')"),
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('retention_days', '30')"),
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('webhook_url', '')"),
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('site_name', '')"),
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('site_description', '')"),
+  ]);
 
   try { await db.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'").run(); } catch {}
   try { await db.prepare("ALTER TABLE monitors ADD COLUMN type TEXT NOT NULL DEFAULT 'http'").run(); } catch {}
@@ -86,4 +102,7 @@ export async function initDb(db: D1Database) {
   try { await db.prepare("ALTER TABLE monitors ADD COLUMN region TEXT").run(); } catch {}
   try { await db.prepare("ALTER TABLE incidents ADD COLUMN resolved_at TEXT").run(); } catch {}
   try { await db.prepare("ALTER TABLE incidents ADD COLUMN duration_seconds INTEGER").run(); } catch {}
+
+  // Written last so an interrupted first run simply repeats the block.
+  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('schema_version', '2')").run();
 }

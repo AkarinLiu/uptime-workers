@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../composables/auth'
 import { useI18n } from '../composables/i18n'
+import { bumpDataVersion } from '../composables/data-version'
 import { regionKey } from '../composables/regions'
 import { TIMEZONES } from '../composables/timezone'
 import { renderMarkdown } from '../composables/markdown'
@@ -112,6 +113,7 @@ async function saveSettings() {
         timezone: settingsTimezone.value,
       }),
     })
+    bumpDataVersion()
   } finally { settingsSaving.value = false }
 }
 
@@ -132,33 +134,44 @@ async function testWebhook() {
 }
 
 async function toggle(monitor: any) {
-  await fetch(`/api/monitors/${monitor.id}`, {
+  const res = await fetch(`/api/monitors/${monitor.id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...headers() },
     body: JSON.stringify({ enabled: monitor.enabled ? 0 : 1 }),
   })
-  await loadMonitors()
+  if (!res.ok) return
+  // Patch the one row from the response instead of refetching every monitor.
+  const updated = await res.json()
+  const i = monitors.value.findIndex((m) => m.id === updated.id)
+  if (i !== -1) monitors.value[i] = updated
+  // The public pages hold an in-memory copy of the status payload; tagging it
+  // stale here is what makes "pause" show up immediately on the status page.
+  bumpDataVersion()
 }
 
 async function remove(monitor: any) {
   if (!confirm(t('confirmDelete', { name: monitor.name }))) return
-  await fetch(`/api/monitors/${monitor.id}`, { method: 'DELETE', headers: headers() })
-  await loadMonitors()
+  const res = await fetch(`/api/monitors/${monitor.id}`, { method: 'DELETE', headers: headers() })
+  if (!res.ok) return
+  monitors.value = monitors.value.filter((m) => m.id !== monitor.id)
+  logStats.value = logStats.value.filter((s: any) => s.id !== monitor.id)
+  bumpDataVersion()
 }
 
 async function toggleAnn(a: any) {
-  await fetch(`/api/announcements/${a.id}`, {
+  const next = a.active ? 0 : 1
+  const res = await fetch(`/api/announcements/${a.id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...headers() },
-    body: JSON.stringify({ active: a.active ? 0 : 1 }),
+    body: JSON.stringify({ active: next }),
   })
-  await loadAnnouncements()
+  if (res.ok) { a.active = next; bumpDataVersion() }
 }
 
 async function removeAnn(a: any) {
   if (!confirm(t('confirmDelete', { name: a.title }))) return
-  await fetch(`/api/announcements/${a.id}`, { method: 'DELETE', headers: headers() })
-  await loadAnnouncements()
+  const res = await fetch(`/api/announcements/${a.id}`, { method: 'DELETE', headers: headers() })
+  if (res.ok) { announcements.value = announcements.value.filter((x) => x.id !== a.id); bumpDataVersion() }
 }
 
 async function saveAnn() {
@@ -180,10 +193,16 @@ async function saveAnn() {
   editAnn.value = null
   annTitle.value = ''
   annContent.value = ''
+  bumpDataVersion()
   await loadAnnouncements()
 }
 
-async function onSaved() { showForm.value = false; editMonitor.value = null; await loadMonitors() }
+async function onSaved() {
+  showForm.value = false
+  editMonitor.value = null
+  bumpDataVersion()
+  await loadMonitors()
+}
 
 async function createUser() {
   if (!newUsername.value || !newPassword.value) return
@@ -207,7 +226,7 @@ async function removeUser(u: any) {
   if (!confirm(t('confirmDelete', { name: u.username }))) return
   const res = await fetch(`/api/users/${u.id}`, { method: 'DELETE', headers: headers() })
   if (res.ok) {
-    await loadUsers()
+    users.value = users.value.filter((x) => x.id !== u.id)
   } else {
     const data = await res.json()
     alert(data.error || t('error'))
@@ -230,8 +249,12 @@ async function changeUserPassword() {
   }
 }
 
+const logCounts = computed(
+  () => new Map<number, number>(logStats.value.map((s: any) => [s.id, s.log_count]))
+)
+
 function getLogCount(monitorId: number): number {
-  return (logStats.value.find((s: any) => s.id === monitorId)?.log_count) ?? 0
+  return logCounts.value.get(monitorId) ?? 0
 }
 
 async function purgeLogs(monitorId?: number) {
@@ -242,15 +265,26 @@ async function purgeLogs(monitorId?: number) {
     body: JSON.stringify(body),
   })
   const data = await res.json()
-  if (res.ok) {
+  if (!res.ok) return
+  if (monitorId) {
+    const stat = logStats.value.find((s: any) => s.id === monitorId)
+    if (stat) stat.log_count = Math.max(0, stat.log_count - (data.deleted ?? 0))
+  } else {
+    // The endpoint only deletes rows past retention, so counts do not
+    // necessarily drop to zero; the server-side stats cache was invalidated,
+    // so one refetch is both cheap and correct.
     await loadLogStats()
-    if (data.deleted > 0) {
-      // ponytail: brief toast would be nice here, alert is fine for now
-    }
   }
+  bumpDataVersion()
 }
 
-onMounted(async () => { await loadMonitors(); await loadAnnouncements(); await loadUsers(); await loadLogStats(); await loadSettings() })
+onMounted(() => Promise.all([
+  loadMonitors(),
+  loadAnnouncements(),
+  loadUsers(),
+  loadLogStats(),
+  loadSettings(),
+]))
 </script>
 
 <template>

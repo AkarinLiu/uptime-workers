@@ -32,12 +32,19 @@ function titleOf(l: StripLight | null): string {
 // so "no data" cannot be mistaken for "all good".
 const slots = computed<Array<StripLight | null>>(() => (props.lights.length ? props.lights : [null]))
 
+// Precompute the tooltip/labels once per data change. Rendering the strip used
+// to format two timestamps per light on every render, and hovering re-rendered
+// the whole strip; with ~60 lights per monitor that added up across a page.
+const labels = computed(() => slots.value.map((l) => titleOf(l)))
+
 const active = ref(0)
 const open = ref(false)
 const anchor = ref<HTMLElement | null>(null)
 const items = ref<Array<HTMLElement | null>>([])
 
-const openTitle = computed(() => titleOf(slots.value[active.value] ?? null))
+const openTitle = computed(
+  () => labels.value[active.value] ?? titleOf(slots.value[active.value] ?? null)
+)
 
 function setItem(el: Element | null, i: number) {
   items.value[i] = (el as HTMLElement | null) ?? null
@@ -119,7 +126,7 @@ function onKey(e: KeyboardEvent, i: number) {
         :ref="(el) => setItem(el as Element | null, i)"
         role="listitem"
         :tabindex="i === active ? 0 : -1"
-        :aria-label="titleOf(l)"
+        :aria-label="labels[i]"
         class="min-w-0.5 flex-1 cursor-pointer rounded-sm transition hover:scale-y-105 hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-brand/60"
         :class="LEVEL_CLASS[l?.level ?? 'none']"
         @pointerenter="onPointerEnter($event, i)"

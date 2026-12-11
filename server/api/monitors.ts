@@ -27,6 +27,16 @@ function json(data: unknown, status = 200) {
   });
 }
 
+// The dashboard asks for per-monitor log counts on every visit; counting a
+// large `checks` table is a full scan. The counts only feed a "N logs" label,
+// so a short-lived per-isolate cache is plenty and is dropped on writes.
+let statsCache: { at: number; data: unknown } | null = null;
+const STATS_TTL = 30_000;
+
+function invalidateStats() {
+  statsCache = null;
+}
+
 function slugify(name: string): string {
   let slug = name
     .toLowerCase()
@@ -120,6 +130,7 @@ export async function handleMonitors(
       .prepare("INSERT INTO monitors (slug, name, type, url, notify_enabled, notify_on_4xx, region) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .bind(slug, body.name, type, body.url, body.notify_enabled ?? 0, body.notify_on_4xx ?? 0, region)
       .run();
+    invalidateStats();
     const monitor = await db
       .prepare("SELECT * FROM monitors WHERE id = ?")
       .bind(result.meta.last_row_id)
@@ -161,6 +172,7 @@ export async function handleMonitors(
       .prepare("UPDATE monitors SET slug=?, name=?, type=?, url=?, enabled=?, notify_enabled=?, notify_on_4xx=?, region=? WHERE id=?")
       .bind(slug, name, type, urlVal, body.enabled ?? existing.enabled, body.notify_enabled ?? existing.notify_enabled, body.notify_on_4xx ?? existing.notify_on_4xx, region, id)
       .run();
+    invalidateStats();
 
     const monitor = await db
       .prepare("SELECT * FROM monitors WHERE id = ?")
@@ -172,6 +184,7 @@ export async function handleMonitors(
   if (request.method === "DELETE" && id) {
     await db.prepare("DELETE FROM checks WHERE monitor_id = ?").bind(id).run();
     await db.prepare("DELETE FROM monitors WHERE id = ?").bind(id).run();
+    invalidateStats();
     return json({ ok: true });
   }
 
@@ -253,6 +266,9 @@ export async function handleCheckStats(request: Request, env: Env): Promise<Resp
   if (!session || session.role !== "admin") return json({ error: "Unauthorized" }, 401);
 
   if (url.pathname === "/api/checks/stats" && request.method === "GET") {
+    if (statsCache && Date.now() - statsCache.at < STATS_TTL) {
+      return json(statsCache.data);
+    }
     const stats = await db.prepare(`
       SELECT m.id, m.name,
         COUNT(c.id) as log_count,
@@ -262,11 +278,13 @@ export async function handleCheckStats(request: Request, env: Env): Promise<Resp
       GROUP BY m.id
       ORDER BY m.name
     `).all();
+    statsCache = { at: Date.now(), data: stats.results };
     return json(stats.results);
   }
 
   if (url.pathname === "/api/checks/purge" && request.method === "POST") {
     const body = await request.json<{ monitor_id?: number }>();
+    invalidateStats();
     const settings = await getSettings(db);
     if (body.monitor_id) {
       const result = await db.prepare(

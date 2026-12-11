@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../composables/auth'
 import { useI18n } from '../composables/i18n'
@@ -15,37 +15,71 @@ const monitor = ref<any>(null)
 const checks = ref<any[]>([])
 const uptime = ref<number | null>(null)
 const loading = ref(true)
+const chartLoading = ref(false)
 const chartRange = ref('24h')
 
 const headers = () => ({ Authorization: `Bearer ${token.value}` })
 
+// Switching ranges used to blank the whole page and refetch from D1. Cache the
+// per-range response instead so flipping back and forth is instant, and keep
+// the header on screen while a new range loads.
+const CACHE_TTL = 30_000
+const checksCache = new Map<string, { at: number; checks: any[]; uptime: number | null }>()
+let checksAbort: AbortController | null = null
+
+async function loadChecks(range: string, force = false) {
+  const id = route.params.id as string
+  const key = `${id}|${range}`
+  // A range clicked later always wins over a slower response still in flight.
+  checksAbort?.abort()
+  checksAbort = null
+
+  const cached = checksCache.get(key)
+  if (cached) {
+    checks.value = cached.checks
+    uptime.value = cached.uptime
+    chartLoading.value = false
+    if (!force && Date.now() - cached.at < CACHE_TTL) return
+  } else {
+    chartLoading.value = true
+  }
+
+  const ac = new AbortController()
+  checksAbort = ac
+  try {
+    const res = await fetch(`/api/checks?monitor_id=${id}&range=${range}`, { headers: headers(), signal: ac.signal })
+    const data = await res.json()
+    if (ac.signal.aborted) return
+    checks.value = data.checks
+    uptime.value = data.uptime_pct
+    checksCache.set(key, { at: Date.now(), checks: data.checks, uptime: data.uptime_pct })
+  } catch (e: any) {
+    if (e?.name !== 'AbortError') throw e
+  } finally {
+    if (checksAbort === ac) {
+      checksAbort = null
+      chartLoading.value = false
+    }
+  }
+}
+
 async function load() {
   const id = route.params.id
   try {
-    const [mRes, cRes] = await Promise.all([
-      fetch(`/api/monitors/${id}`, { headers: headers() }),
-      fetch(`/api/checks?monitor_id=${id}&range=${chartRange.value}`, { headers: headers() }),
-    ])
+    const mRes = await fetch(`/api/monitors/${id}`, { headers: headers() })
     monitor.value = await mRes.json()
-    const cData = await cRes.json()
-    checks.value = cData.checks
-    uptime.value = cData.uptime_pct
+    await loadChecks(chartRange.value)
   } finally { loading.value = false }
 }
 
-async function onRangeChange(range: string) {
+function onRangeChange(range: string) {
   chartRange.value = range
-  const id = route.params.id
-  loading.value = true
-  try {
-    const cRes = await fetch(`/api/checks?monitor_id=${id}&range=${range}`, { headers: headers() })
-    const cData = await cRes.json()
-    checks.value = cData.checks
-    uptime.value = cData.uptime_pct
-  } finally { loading.value = false }
+  loadChecks(range).catch(() => { /* keep the previous chart on failure */ })
 }
 
 onMounted(load)
+
+onBeforeUnmount(() => checksAbort?.abort())
 </script>
 
 <template>
@@ -79,6 +113,7 @@ onMounted(load)
         :uptime-pct="uptime"
         @range-change="onRangeChange"
       />
+      <div v-if="chartLoading" class="py-2 text-center text-sm text-body">{{ t('loading') }}</div>
     </div>
   </div>
 </template>

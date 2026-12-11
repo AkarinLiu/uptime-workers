@@ -8,6 +8,7 @@ import StatusLights from '../components/StatusLights.vue'
 import MonitorLights from '../components/MonitorLights.vue'
 import RangePicker from '../components/RangePicker.vue'
 import { formatDateTime, setSiteTimezone } from '../composables/timezone'
+import { dataVersion } from '../composables/data-version'
 
 const route = useRoute()
 const { t } = useI18n()
@@ -24,6 +25,17 @@ const listRangeLoading = ref(false)
 const lastUpdated = ref<string | null>(null)
 const polling = ref(false)
 let pollTimer: ReturnType<typeof setInterval> | null = null
+
+// Responses are cached per range/slug in memory. Switching a range or opening
+// a monitor and coming straight back then renders instantly instead of paying
+// another D1 aggregation scan. Entries stay usable after the TTL: they render
+// immediately while a background revalidation runs. Each entry also records the
+// admin data version so a pause/rename made from the dashboard invalidates it.
+const CACHE_TTL = 30_000
+const listCache = new Map<string, { at: number; v: number; data: any }>()
+const detailCache = new Map<string, { at: number; v: number; data: any }>()
+let listAbort: AbortController | null = null
+let detailAbort: AbortController | null = null
 
 function isUp(m: any) {
   return m.last_status_code != null && m.last_status_code >= 200 && m.last_status_code < 400 && !m.last_error
@@ -87,8 +99,11 @@ const activeIncident = computed(() =>
 )
 
 async function load(slug: string | undefined) {
-  loading.value = true
   error.value = ''
+  const cached = slug
+    ? detailCache.has(`${slug}|${chartRange.value}`)
+    : listCache.has(listRange.value)
+  loading.value = !cached
   try {
     if (slug) {
       await loadDetail(slug)
@@ -96,44 +111,97 @@ async function load(slug: string | undefined) {
       await loadList()
     }
   } catch (e: any) {
-    error.value = e.message
+    if (e?.name !== 'AbortError') error.value = e.message
   } finally {
     loading.value = false
   }
 }
 
-async function loadList() {
-  try {
-    const res = await fetch(`/api/status/?range=${listRange.value}`)
-    const data = await res.json()
-    monitors.value = data.monitors || data
-    announcements.value = data.announcements || []
-    if (data.site) site.value = data.site
-    setSiteTimezone(data.site?.timezone)
-    document.title = site.value.name || t('status')
-    lastUpdated.value = new Date().toISOString()
-  } finally {
+function applyList(data: any) {
+  monitors.value = data.monitors || data
+  announcements.value = data.announcements || []
+  if (data.site) site.value = data.site
+  setSiteTimezone(data.site?.timezone)
+  document.title = site.value.name || t('status')
+  lastUpdated.value = data.updated_at || new Date().toISOString()
+}
+
+function applyDetail(data: any) {
+  detail.value = data
+  if (data.site) site.value = data.site
+  setSiteTimezone(data.site?.timezone)
+  document.title = data.site?.name ? `${data.name} · ${data.site.name}` : data.name
+  lastUpdated.value = data.updated_at || new Date().toISOString()
+}
+
+async function loadList(force = false) {
+  const range = listRange.value
+  // A newer load always wins: drop any in-flight request even when this call
+  // is served from cache, so a slow older response cannot overwrite it later.
+  listAbort?.abort()
+  listAbort = null
+  const cached = listCache.get(range)
+  if (cached) {
+    applyList(cached.data)
     listRangeLoading.value = false
+    if (!force && cached.v === dataVersion.value && Date.now() - cached.at < CACHE_TTL) return
+  }
+
+  const ac = new AbortController()
+  listAbort = ac
+  listRangeLoading.value = true
+  try {
+    const res = await fetch(`/api/status/?range=${range}`, { signal: ac.signal })
+    const data = await res.json()
+    if (ac.signal.aborted) return
+    if (!res.ok) throw new Error(data.error || t('error'))
+    listCache.set(range, { at: Date.now(), v: dataVersion.value, data })
+    applyList(data)
+  } catch (e: any) {
+    if (e?.name !== 'AbortError') throw e
+  } finally {
+    if (listAbort === ac) {
+      listAbort = null
+      listRangeLoading.value = false
+    }
   }
 }
 
-async function loadDetail(slug: string) {
-  chartLoading.value = true
-  try {
-    const res = await fetch(`/api/status/${slug}?range=${chartRange.value}`)
-    const data = await res.json()
-    if (res.ok) {
-      detail.value = data
-      if (data.site) site.value = data.site
-      setSiteTimezone(data.site?.timezone)
-      document.title = data.site?.name ? `${data.name} · ${data.site.name}` : data.name
-      lastUpdated.value = new Date().toISOString()
-    }
-    else error.value = data.error || t('error')
-  } catch (e: any) {
-    error.value = e.message
-  } finally {
+async function loadDetail(slug: string, force = false) {
+  const range = chartRange.value
+  const key = `${slug}|${range}`
+  // Same as the list: a cached render still cancels whatever range is still
+  // in flight for this monitor.
+  detailAbort?.abort()
+  detailAbort = null
+  const cached = detailCache.get(key)
+  if (cached) {
+    applyDetail(cached.data)
     chartLoading.value = false
+    if (!force && cached.v === dataVersion.value && Date.now() - cached.at < CACHE_TTL) return
+  } else {
+    chartLoading.value = true
+  }
+
+  const ac = new AbortController()
+  detailAbort = ac
+  try {
+    const res = await fetch(`/api/status/${slug}?range=${range}`, { signal: ac.signal })
+    const data = await res.json()
+    if (ac.signal.aborted) return
+    if (!res.ok) {
+      error.value = data.error || t('error')
+      return
+    }
+    detailCache.set(key, { at: Date.now(), v: dataVersion.value, data })
+    applyDetail(data)
+  } catch (e: any) {
+    if (e?.name !== 'AbortError') throw e
+  } finally {
+    if (detailAbort === ac) {
+      detailAbort = null
+      chartLoading.value = false
+    }
   }
 }
 
@@ -143,9 +211,9 @@ async function poll() {
   try {
     const slug = route.params.slug as string | undefined
     if (slug) {
-      await loadDetail(slug)
+      await loadDetail(slug, true)
     } else {
-      await loadList()
+      await loadList(true)
     }
   } catch { /* silent on poll errors */ }
   finally { polling.value = false }
@@ -163,22 +231,29 @@ function stopPolling() {
 
 function onRangeChange(range: string) {
   chartRange.value = range
-  if (route.params.slug) loadDetail(route.params.slug as string)
+  const slug = route.params.slug as string | undefined
+  if (slug) loadDetail(slug).catch((e) => { error.value = e.message })
 }
 
 watch(() => route.params.slug, (slug) => {
   stopPolling()
+  detailAbort?.abort()
+  detail.value = null
+  error.value = ''
   load(slug as string | undefined)
   startPolling()
 }, { immediate: true })
 
 watch(listRange, () => {
   if (route.params.slug) return
-  listRangeLoading.value = true
-  loadList()
+  loadList().catch((e) => { error.value = e.message })
 })
 
-onBeforeUnmount(stopPolling)
+onBeforeUnmount(() => {
+  stopPolling()
+  listAbort?.abort()
+  detailAbort?.abort()
+})
 </script>
 
 <template>
